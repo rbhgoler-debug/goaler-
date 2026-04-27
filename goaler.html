@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<title>GOALER — Peer Rating</title>
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:linear-gradient(160deg,#080c18 0%,#0d1225 50%,#080c18 100%);color:#fff;min-height:100vh;font-family:'DM Sans',sans-serif}
+  input,select{outline:none;font-family:'DM Sans',sans-serif}
+  input::placeholder{color:rgba(255,255,255,0.25)}
+  ::-webkit-scrollbar{width:3px;height:3px}
+  ::-webkit-scrollbar-thumb{background:rgba(212,175,55,0.3);border-radius:2px}
+  .bebas{font-family:'Bebas Neue',sans-serif}
+  .score-btn{transition:all 0.15s;cursor:pointer;border-radius:10px;font-family:'Bebas Neue',sans-serif;font-size:20px;padding:14px 0;border:none;width:100%}
+  .score-btn:hover{transform:scale(1.08)}
+  .player-row{transition:border-color 0.2s}
+  .player-row:hover{border-color:rgba(212,175,55,0.3)!important}
+  @keyframes slide{0%{width:0%;margin-left:0}50%{width:100%;margin-left:0}100%{width:0%;margin-left:100%}}
+  @keyframes fadein{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+  .fadein{animation:fadein 0.4s ease forwards}
+</style>
+</head>
+<body>
+
+<div id="app" style="max-width:480px;margin:0 auto;padding:0 16px;min-height:100vh;display:flex;flex-direction:column"></div>
+
+<script>
+const SUPABASE_URL = "https://zwnenhykbilluvfdmegs.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inp3bmVuaHlrYmlsbHV2ZmRtZWdzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY3MzUzMjMsImV4cCI6MjA5MjMxMTMyM30.Le_u58RqcR7P70GCJeLOJfIO-34ilczCXTumUdVRKfg";
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+// Anonymous session
+let SESSION = sessionStorage.getItem("goaler_s");
+if(!SESSION){SESSION=Math.random().toString(36).substr(2,12);sessionStorage.setItem("goaler_s",SESSION);}
+
+const POS_COLOR={CAM:"#FFD700",ST:"#FF6B35",CM:"#4ECDC4",CB:"#95A5A6",GK:"#F39C12",LW:"#9B59B6",RW:"#E74C3C",RB:"#3498DB",LB:"#2ECC71",DEF:"#95A5A6",MID:"#4ECDC4",FWD:"#FF6B35"};
+const POSITIONS=["GK","CB","LB","RB","CM","CAM","LW","RW","ST","DEF","MID","FWD"];
+
+function calcRating(peerAvg,goals=0,assists=0){
+  return Math.min(10,(peerAvg*0.75)+(goals*0.5)+(assists*0.3)+1.2).toFixed(1);
+}
+
+function el(tag,attrs={},children=[]){
+  const e=document.createElement(tag);
+  Object.entries(attrs).forEach(([k,v])=>{
+    if(k==="style"&&typeof v==="object"){Object.assign(e.style,v);}
+    else if(k.startsWith("on")){e.addEventListener(k.slice(2).toLowerCase(),v);}
+    else{e[k]=v;}
+  });
+  children.forEach(c=>{if(c!=null){e.appendChild(typeof c==="string"?document.createTextNode(c):c);}});
+  return e;
+}
+
+function setHTML(html){document.getElementById("app").innerHTML=html;}
+
+function goalerHeader(subtitle="PEER RATING · ANONYMOUS"){
+  return `
+  <div style="display:flex;align-items:center;justify-content:space-between;padding:20px 0 0">
+    <div style="display:flex;align-items:center;gap:8px">
+      <div style="width:30px;height:30px;border-radius:8px;background:linear-gradient(135deg,#FFD700,#B8860B);display:flex;align-items:center;justify-content:center;font-family:'Bebas Neue',sans-serif;font-size:18px;color:#000;line-height:1">G</div>
+      <div>
+        <div class="bebas" style="font-size:15px;letter-spacing:3px;color:#FFD700;line-height:1">GOALER</div>
+        <div style="font-size:8px;color:rgba(255,255,255,0.3);letter-spacing:1px">${subtitle}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function playerCardHTML(player, rating, size="md"){
+  const r=size==="sm"?22:30;
+  const dim=size==="sm"?56:72;
+  const circ=2*Math.PI*r;
+  const rNum=parseFloat(rating)||0;
+  const dash=(rNum/10)*circ;
+  const color=rNum>=8.5?"#FFD700":rNum>=7?"#C0C0C0":"#CD7F32";
+  const pos=player.position||"PLY";
+  const name=player.full_name||player.name||"Player";
+  const w=size==="sm"?130:170;
+  return `
+  <div style="width:${w}px;background:linear-gradient(145deg,#0a0e1a,#111827);border:1px solid rgba(212,175,55,0.25);border-radius:14px;padding:${size==="sm"?"10px 8px":"14px 12px"};box-shadow:0 0 24px rgba(212,175,55,0.06);position:relative;overflow:hidden;flex-shrink:0">
+    <div style="position:absolute;top:0;right:0;width:30px;height:30px;background:linear-gradient(225deg,rgba(212,175,55,0.3),transparent 60%);border-bottom-left-radius:30px"></div>
+    <div style="position:absolute;bottom:8px;right:6px;color:rgba(212,175,55,0.07);font-family:'Bebas Neue',sans-serif;font-size:28px">G</div>
+    <div style="display:inline-block;background:${POS_COLOR[pos]||"#FFD700"};color:#000;font-size:8px;font-weight:800;padding:2px 5px;border-radius:3px;font-family:'Bebas Neue',sans-serif;letter-spacing:1px;margin-bottom:6px">${pos}</div>
+    <div style="display:flex;justify-content:center;margin-bottom:6px">
+      <div style="position:relative;width:${dim}px;height:${dim}px">
+        <svg width="${dim}" height="${dim}" style="transform:rotate(-90deg)">
+          <circle cx="${dim/2}" cy="${dim/2}" r="${r}" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="3.5"/>
+          <circle cx="${dim/2}" cy="${dim/2}" r="${r}" fill="none" stroke="${color}" stroke-width="3.5"
+            stroke-dasharray="${dash} ${circ}" stroke-linecap="round"
+            style="filter:${rNum>=8.5?"drop-shadow(0 0 5px #FFD700)":"none"};transition:stroke-dasharray 0.6s ease"/>
+        </svg>
+        <div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center">
+          <span style="color:#FFD700;font-family:'Bebas Neue',sans-serif;font-size:${size==="sm"?16:20}px;line-height:1">${rating}</span>
+          <span style="color:rgba(255,255,255,0.3);font-size:6px;letter-spacing:1px">RATING</span>
+        </div>
+      </div>
+    </div>
+    <div style="text-align:center;color:#fff;font-family:'Bebas Neue',sans-serif;font-size:${size==="sm"?11:13}px;letter-spacing:1px;line-height:1.2">${name}</div>
+  </div>`;
+}
+
+// ── SCREENS ──────────────────────────────────────────────────
+
+function showLoading(){
+  setHTML(`
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px">
+    <div class="bebas" style="font-size:48px;color:#FFD700;letter-spacing:4px">G</div>
+    <div style="color:rgba(255,255,255,0.4);font-size:13px;font-weight:300">Loading tonight's game...</div>
+    <div style="width:40px;height:2px;background:rgba(212,175,55,0.2);border-radius:2px;overflow:hidden">
+      <div style="height:100%;background:#FFD700;border-radius:2px;animation:slide 1.2s ease-in-out infinite"></div>
+    </div>
+  </div>`);
+}
+
+function showNoGame(){
+  setHTML(`
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center">
+    <div style="font-size:48px">⚽</div>
+    <div class="bebas" style="font-size:24px;color:#FFD700;letter-spacing:2px">NO ACTIVE GAME</div>
+    <div style="color:rgba(255,255,255,0.4);font-size:13px;font-weight:300;max-width:280px">The rating window opens after the game ends. Check your team WhatsApp for the link.</div>
+  </div>`);
+}
+
+function showAlreadyRated(){
+  setHTML(`
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center">
+    <div style="font-size:48px">✅</div>
+    <div class="bebas" style="font-size:24px;color:#FFD700;letter-spacing:2px">ALREADY SUBMITTED</div>
+    <div style="color:rgba(255,255,255,0.4);font-size:13px;font-weight:300">Your anonymous ratings for tonight are in. Cards will update shortly.</div>
+  </div>`);
+}
+
+function showRating(players, gameId){
+  let currentIdx=0;
+  const ratings={};
+
+  function renderPlayer(){
+    const p=players[currentIdx];
+    const progress=(currentIdx/players.length)*100;
+    const app=document.getElementById("app");
+    app.innerHTML=`
+    ${goalerHeader()}
+    <div style="height:2px;background:rgba(255,255,255,0.06);border-radius:2px;margin:16px 0 24px">
+      <div id="prog" style="height:100%;width:${progress}%;background:linear-gradient(90deg,#FFD700,#FFA500);border-radius:2px;transition:width 0.35s ease"></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+      <div style="color:rgba(255,255,255,0.35);font-size:11px;letter-spacing:1px">HOW DID THIS PLAYER PERFORM?</div>
+      <div class="bebas" style="color:rgba(255,255,255,0.3);font-size:12px;letter-spacing:1px">${currentIdx+1}/${players.length}</div>
+    </div>
+    <div style="display:flex;justify-content:center;margin-bottom:28px" class="fadein">
+      ${playerCardHTML(p,"—","md")}
+    </div>
+    <div id="btns" style="display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-bottom:16px"></div>
+    <div style="text-align:center;margin-top:auto;padding:16px 0">
+      <div style="color:rgba(255,255,255,0.15);font-size:9px;letter-spacing:1px">🔒 ANONYMOUS · SESSION ${SESSION.toUpperCase().substr(0,6)}</div>
+    </div>`;
+
+    const btns=document.getElementById("btns");
+    [1,2,3,4,5,6,7,8,9,10].forEach(score=>{
+      const b=document.createElement("button");
+      b.className="score-btn";
+      b.textContent=score;
+      b.style.background=score>=8?"rgba(212,175,55,0.1)":"rgba(255,255,255,0.03)";
+      b.style.border=score>=8?"1px solid rgba(212,175,55,0.35)":"1px solid rgba(255,255,255,0.07)";
+      b.style.color=score>=8?"#FFD700":"#fff";
+      b.addEventListener("click",()=>{
+        b.style.background="linear-gradient(135deg,#FFD700,#B8860B)";
+        b.style.color="#000";
+        b.style.transform="scale(1.08)";
+        ratings[p.id]=score;
+        setTimeout(()=>{
+          currentIdx++;
+          if(currentIdx<players.length){renderPlayer();}
+          else{submitRatings();}
+        },320);
+      });
+      btns.appendChild(b);
+    });
+  }
+
+  async function submitRatings(){
+    setHTML(`<div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px"><div class="bebas" style="color:#FFD700;font-size:24px;letter-spacing:2px">SUBMITTING...</div><div style="color:rgba(255,255,255,0.4);font-size:12px">Saving your anonymous ratings</div></div>`);
+    const inserts=Object.entries(ratings).map(([pid,score])=>({game_id:gameId,rated_player_id:pid,score,rater_session:SESSION}));
+    await sb.from("peer_ratings").upsert(inserts,{onConflict:"game_id,rated_player_id,rater_session"});
+    showDone(players,gameId);
+  }
+
+  renderPlayer();
+}
+
+async function showDone(players, gameId){
+  // Fetch all ratings for leaderboard
+  const{data}=await sb.from("peer_ratings").select("rated_player_id,score").eq("game_id",gameId);
+  const grouped={};
+  (data||[]).forEach(r=>{if(!grouped[r.rated_player_id])grouped[r.rated_player_id]=[];grouped[r.rated_player_id].push(r.score);});
+  const ranked=players.map(p=>{
+    const scores=grouped[p.id]||[];
+    const avg=scores.length?scores.reduce((a,b)=>a+b,0)/scores.length:5;
+    return{...p,rating:calcRating(avg)};
+  }).sort((a,b)=>parseFloat(b.rating)-parseFloat(a.rating));
+
+  const medals=["🥇","🥈","🥉"];
+  const leaderRows=ranked.map((p,i)=>`
+  <div class="player-row" style="display:flex;align-items:center;gap:10px;padding:10px 12px;margin-bottom:6px;background:${i===0?"rgba(212,175,55,0.06)":"rgba(255,255,255,0.02)"};border:1px solid ${i===0?"rgba(212,175,55,0.25)":"rgba(255,255,255,0.05)"};border-radius:10px">
+    <div class="bebas" style="width:24px;text-align:center;font-size:${i<3?16:11}px;color:${i===0?"#FFD700":i===1?"#C0C0C0":i===2?"#CD7F32":"rgba(255,255,255,0.2)"}">${i<3?medals[i]:"#"+(i+1)}</div>
+    <div style="flex:1">
+      <div class="bebas" style="font-size:13px;letter-spacing:1px">${p.full_name||p.name}</div>
+      <div style="font-size:9px;color:rgba(255,255,255,0.3)">${p.position||""}</div>
+    </div>
+    <div class="bebas" style="font-size:22px;color:${parseFloat(p.rating)>=8.5?"#FFD700":parseFloat(p.rating)>=7?"#C0C0C0":"#CD7F32"}">${p.rating}</div>
+  </div>`).join("");
+
+  const cardScroll=ranked.map(p=>playerCardHTML(p,p.rating,"sm")).join("");
+
+  setHTML(`
+  <div style="padding:24px 0" class="fadein">
+    <div style="text-align:center;margin-bottom:24px">
+      <div style="font-size:40px;margin-bottom:8px">🔥</div>
+      <div class="bebas" style="font-size:26px;color:#FFD700;letter-spacing:3px">RATINGS SUBMITTED</div>
+      <div style="color:rgba(255,255,255,0.4);font-size:12px;font-weight:300;margin-top:6px">Your anonymous ratings are live. Cards update in real time.</div>
+    </div>
+    <div class="bebas" style="color:rgba(255,255,255,0.3);font-size:10px;letter-spacing:2px;margin-bottom:10px">TONIGHT'S LEADERBOARD</div>
+    ${leaderRows}
+    <div class="bebas" style="color:rgba(255,255,255,0.3);font-size:10px;letter-spacing:2px;margin:20px 0 12px">PLAYER CARDS</div>
+    <div style="display:flex;gap:10px;overflow-x:auto;padding-bottom:8px">${cardScroll}</div>
+    <div style="text-align:center;margin-top:24px;color:rgba(255,255,255,0.1);font-size:9px;letter-spacing:1px">POWERED BY GOALER · DATA INFRASTRUCTURE FOR AMATEUR SPORT</div>
+  </div>`);
+}
+
+// ── ADMIN PANEL ───────────────────────────────────────────────
+function showAdmin(){
+  let playerList=[];
+
+  function render(){
+    const app=document.getElementById("app");
+    app.innerHTML=`
+    ${goalerHeader("ADMIN · CREATE GAME")}
+    <div style="margin:24px 0 16px">
+      <div class="bebas" style="color:rgba(255,255,255,0.4);font-size:10px;letter-spacing:2px;margin-bottom:10px">ADD PLAYERS</div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <input id="pname" placeholder="Player name..." style="flex:1;padding:10px 12px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#fff;font-size:13px"/>
+        <select id="ppos" style="padding:10px 8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#FFD700;font-family:'Bebas Neue',sans-serif;font-size:12px">
+          ${POSITIONS.map(p=>`<option value="${p}" style="background:#0a0e1a">${p}</option>`).join("")}
+        </select>
+        <button id="addbtn" style="padding:10px 14px;background:rgba(212,175,55,0.15);border:1px solid rgba(212,175,55,0.3);border-radius:8px;color:#FFD700;font-family:'Bebas Neue',sans-serif;font-size:16px;cursor:pointer">+</button>
+      </div>
+      <div id="plist"></div>
+    </div>
+    <button id="createbtn" style="width:100%;padding:14px;background:rgba(255,255,255,0.05);border:none;border-radius:10px;color:rgba(255,255,255,0.2);font-family:'Bebas Neue',sans-serif;font-size:16px;letter-spacing:2px;cursor:not-allowed;margin-bottom:16px">ADD AT LEAST 2 PLAYERS</button>
+    <div id="linkbox"></div>`;
+
+    renderList();
+
+    document.getElementById("addbtn").onclick=addPlayer;
+    document.getElementById("pname").onkeydown=e=>{if(e.key==="Enter")addPlayer();};
+    document.getElementById("createbtn").onclick=createGame;
+  }
+
+  function renderList(){
+    const list=document.getElementById("plist");
+    if(!list)return;
+    list.innerHTML=playerList.map((p,i)=>`
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;margin-bottom:4px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.06);border-radius:8px">
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="background:${POS_COLOR[p.position]||"#FFD700"};color:#000;font-size:8px;font-weight:800;padding:2px 5px;border-radius:3px;font-family:'Bebas Neue',sans-serif">${p.position}</div>
+        <div style="font-size:13px">${p.name}</div>
+      </div>
+      <button onclick="window.__removePlayer(${i})" style="background:none;border:none;color:rgba(255,255,255,0.2);cursor:pointer;font-size:14px">✕</button>
+    </div>`).join("");
+
+    const btn=document.getElementById("createbtn");
+    if(btn&&playerList.length>=2){
+      btn.style.background="linear-gradient(135deg,#FFD700,#B8860B)";
+      btn.style.color="#000";
+      btn.style.cursor="pointer";
+      btn.textContent=`CREATE GAME WITH ${playerList.length} PLAYERS`;
+    } else if(btn){
+      btn.style.background="rgba(255,255,255,0.05)";
+      btn.style.color="rgba(255,255,255,0.2)";
+      btn.style.cursor="not-allowed";
+      btn.textContent="ADD AT LEAST 2 PLAYERS";
+    }
+  }
+
+  window.__removePlayer=function(i){playerList.splice(i,1);renderList();};
+
+  function addPlayer(){
+    const name=document.getElementById("pname")?.value?.trim();
+    const pos=document.getElementById("ppos")?.value||"CM";
+    if(!name)return;
+    playerList.push({name,position:pos,id:Math.random().toString(36).substr(2,8)});
+    document.getElementById("pname").value="";
+    renderList();
+  }
+
+  async function createGame(){
+    if(playerList.length<2)return;
+    const btn=document.getElementById("createbtn");
+    btn.textContent="CREATING...";
+    btn.style.cursor="not-allowed";
+
+    // Create game record
+    const{data:game,error}=await sb.from("games").insert({
+      date:new Date().toISOString().split("T")[0],
+      location:"Miami 7v7 Turf",
+    }).select().single();
+
+    if(error||!game){
+      btn.textContent="ERROR — TRY AGAIN";
+      console.error(error);
+      return;
+    }
+
+    // Create profiles + participants
+    for(const p of playerList){
+      const{data:profile}=await sb.from("profiles").insert({
+        full_name:p.name,
+        updated_at:new Date().toISOString(),
+      }).select().single();
+
+      if(profile){
+        await sb.from("game_participants").insert({
+          game_id:game.id,
+          player_id:profile.id,
+        });
+
+        await sb.from("player_profiles").insert({
+          id:profile.id,
+          position:p.position,
+        }).select();
+      }
+    }
+
+    const link=`${window.location.origin}${window.location.pathname}?game=${game.id}`;
+    const lb=document.getElementById("linkbox");
+    if(lb){
+      lb.innerHTML=`
+      <div style="padding:14px;background:rgba(212,175,55,0.06);border:1px solid rgba(212,175,55,0.25);border-radius:10px">
+        <div class="bebas" style="color:#FFD700;font-size:11px;letter-spacing:2px;margin-bottom:8px">✅ GAME CREATED — SEND THIS LINK</div>
+        <div style="font-family:monospace;font-size:10px;color:rgba(255,255,255,0.5);word-break:break-all;margin-bottom:10px;line-height:1.5">${link}</div>
+        <button onclick="navigator.clipboard.writeText('${link}').then(()=>{this.textContent='✓ COPIED!';setTimeout(()=>this.textContent='COPY LINK',2000)})"
+          style="padding:8px 14px;background:rgba(212,175,55,0.15);border:1px solid rgba(212,175,55,0.3);border-radius:6px;color:#FFD700;font-family:'Bebas Neue',sans-serif;font-size:11px;cursor:pointer;letter-spacing:1px">
+          COPY LINK
+        </button>
+      </div>`;
+    }
+    btn.textContent="✓ GAME CREATED";
+  }
+
+  render();
+}
+
+// ── ROUTER ────────────────────────────────────────────────────
+async function init(){
+  showLoading();
+  const params=new URLSearchParams(window.location.search);
+  const gameId=params.get("game");
+  const isAdmin=params.get("admin")==="1";
+
+  if(isAdmin){showAdmin();return;}
+  if(!gameId){showNoGame();return;}
+
+  // Check already rated
+  const{data:existing}=await sb.from("peer_ratings")
+    .select("id").eq("game_id",gameId).eq("rater_session",SESSION).limit(1);
+  if(existing&&existing.length>0){showAlreadyRated();return;}
+
+  // Load participants
+  const{data:parts}=await sb.from("game_participants")
+    .select("player_id, profiles(id, full_name), player_profiles(position)")
+    .eq("game_id",gameId);
+
+  if(!parts||parts.length===0){showNoGame();return;}
+
+  const players=parts.map(p=>({
+    id:p.profiles?.id||p.player_id,
+    full_name:p.profiles?.full_name||"Player",
+    position:p.player_profiles?.position||"CM",
+    goals:0,assists:0,
+  }));
+
+  showRating(players,gameId);
+}
+
+init();
+</script>
+</body>
+</html>
